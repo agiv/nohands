@@ -206,6 +206,21 @@ def main():
                 if d.startswith("vosk-model"))
     model = vosk.Model(path)
     ears = V.Ears(model, V.COMMAND)
+    print("── зажато: «отпустить» слышен и посреди чужой речи ──")
+    # Журнал 07.11: при видео поток речи не закрывается, и арбитр насчитал
+    # «отпустить отпустить о да дворец клик» — 6 слов при допустимых 2.
+    # Кнопка отпустилась, только когда видео выключили.
+    stream = T.say("сегодня мы поговорим о погоде отпустить и про дворец тоже", tail_s=2.0)
+    def released(held):
+        ears = V.Ears(model, V.COMMAND)
+        ears.held = held
+        return [got[0] for i in range(0, len(stream) - V.BLOCK, V.BLOCK)
+                if (got := ears.feed(stream[i:i + V.BLOCK].tobytes()))]
+    got = released(True)
+    check("зажато — «отпустить» в потоке принят", V.norm("отпустить") in got, f"({got})")
+    got = released(False)
+    check("не зажато — тот же поток команд не даёт", V.norm("отпустить") not in got, f"({got})")
+
     lead = 0.6
     pcm = T.say("мышь влево", lead_s=lead, tail_s=2.5)
     part_t = fin_t = since = None
