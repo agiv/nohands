@@ -183,6 +183,22 @@ def main():
     check("доля 0,5 — середина слова", abs(e.since_word_s(0.5) - 1.9) < 1e-9, f"({e.since_word_s(0.5)})")
     check("доля 1 — конец слова", abs(e.since_word_s(1.0) - 1.6) < 1e-9, f"({e.since_word_s(1.0)})")
 
+    print("── зажатую кнопку отпускают и сквозь чужую речь ──")
+    # Журнал: «зажать» прошло, а «клик» за ним — 2.2, 3.9, 2.9 с при
+    # допустимых 2.0: рядом шло видео, и кнопка осталась зажатой
+    def judge(text, spoke, said=1, held=False):
+        e = V.Ears.__new__(V.Ears)
+        e._run, e._last_run, e._run_s, e._last_run_s = 0, said, 0.0, spoke
+        e._t, e.held, e._last_text = 0.0, held, ""
+        e._last_now = ""
+        return e._judge(V.norm(text), {})
+    check("без зажатия долгий «клик» отклонён", judge("клик", 2.9) is None)
+    check("зажато — долгий «клик» принят", judge("клик", 2.9, held=True) is not None)
+    check("зажато — долгий «отпустить» принят", judge("отпустить", 3.9, held=True) is not None)
+    check("зажато — прочие команды строги как раньше", judge("домой", 2.9, held=True) is None)
+    check("зажато — лишние слова рядом по-прежнему отказ",
+          judge("клик", 1.0, said=5, held=True) is None)
+
     print("── vosk: частичный результат раньше финального, начало слова верное ──")
     vosk.SetLogLevel(-1)
     import test_commands as T

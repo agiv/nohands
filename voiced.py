@@ -981,6 +981,12 @@ def need_conf(t, state):
 # («проснись»), а невыполненное — делает систему неуправляемой. На живой
 # речи «сон» отклонялся через раз: соседний звук давал арбитру 3–5 слов.
 UNGUARDED = {norm(x) for x in ("сон",)}
+# Чем снять зажатую кнопку. Пока она зажата, их не судят по длительности:
+# 07.11 после «зажать» рядом шло видео, и «клик» отклонялся — 2.2, 3.9,
+# 2.9 с при допустимых 2.0, — а кнопка оставалась зажатой, пока демон не
+# перезапустили. Отпустить кнопку — безвредно; лишние слова рядом всё
+# равно отбивает арбитр.
+RELEASE = {norm(x) for x in ("отпустить", "клик")}
 # whisper часто успевает захватить лишь обрывок команды выхода («конец»),
 # поэтому чистим хвост по отдельным словам, а не по фразе целиком
 # Длинные слова — по основе: vosk засчитал выход, а whisper написал «конец
@@ -1183,6 +1189,7 @@ class Ears:
         # сразу после надиктованного.
         self.guard = state not in (SLEEP, DICTATION, SHELL)
         self.state_shell = state == SHELL
+        self.held = False           # смена режима снимает зажатие (set_state)
         # Фразы режима, которые могут идти хвостом за посторонней речью.
         # «Ввод» к ним не относится, у него свой путь в feed().
         self._tails = [p for p in json.loads(grammar_for(state))
@@ -1397,7 +1404,7 @@ class Ears:
             return None
         spoke = self._run_s or self._last_run_s
         limit = (self.RUN_S_ONE if words == 1 else self.RUN_S + self.RUN_S_MORE * (words - 1)) * n if strict else self.SPEECH_S + self.SPEECH_S_MORE * (words - 1)
-        if spoke > limit:
+        if spoke > limit and not (self.held and text in RELEASE):
             log(f"отклонено (речь длилась {spoke:.1f} с при допустимых {limit:.1f}): {text!r}")
             return None
         if strict:
@@ -1850,8 +1857,11 @@ class Daemon:
             else:
                 self.inp.click({"left": E.BTN_LEFT, "right": E.BTN_RIGHT,
                                 "middle": E.BTN_MIDDLE}[arg])
+            if arg in ("left", "double"):       # click() сперва отпускает
+                self.ears.held = False
         elif kind == "hold":
             self.inp.hold(E.BTN_LEFT, arg)
+            self.ears.held = arg
         elif kind == "wheel":
             self.inp.wheel(arg)
         elif kind == "mode":
