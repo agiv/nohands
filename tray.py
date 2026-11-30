@@ -1,4 +1,4 @@
-"""Значок в трее: показывает режим и переключает его из меню.
+"""Значок в трее: показывает режим, переключает его из меню и завершает демона.
 
 GNOME сам трей не рисует — значок показывает расширение
 ubuntu-appindicators по протоколу StatusNotifierItem, а libayatana-appindicator
@@ -31,7 +31,7 @@ HEAD_ICON = "auth-face-symbolic"
 
 class Tray:
     def __init__(self, on_select, log):
-        self.on_select = on_select      # из потока GTK: (режим, язык) или («ГОЛОВА», вкл)
+        self.on_select = on_select      # из потока GTK: (режим, язык), («ГОЛОВА», вкл) или («ВЫХОД», None)
         self.log = log
         self.ready = threading.Event()
         self.ok = False
@@ -82,6 +82,10 @@ class Tray:
         self.head_toggle = Gtk.CheckMenuItem(label="Управление головой")
         self.head_toggle.connect("toggled", self._head_toggled)
         menu.append(self.head_toggle)
+        menu.append(Gtk.SeparatorMenuItem())
+        quit = Gtk.MenuItem(label="Выход")
+        quit.connect("activate", self._quit)
+        menu.append(quit)
         menu.show_all()
         self.head.hide()                 # появится, когда включат голову
         self.ind.set_menu(menu)
@@ -99,6 +103,11 @@ class Tray:
     def _head_toggled(self, item):
         if not self._syncing:
             self.on_select("ГОЛОВА", item.get_active())
+
+    def _quit(self, item):
+        # Завершает демон в основном потоке: отсюда, из потока GTK, нельзя —
+        # мимо finally камеры (см. main в voiced.py)
+        self.on_select("ВЫХОД", None)
 
     # --- вызывать можно из любого потока ------------------------------------
     def mode(self, state, lang=None, note=""):

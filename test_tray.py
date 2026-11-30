@@ -82,8 +82,19 @@ def quits():
           logged.count(">>> выход из меню") == 5)
 
 
+def item():
+    """Пункт «Выход» без GTK: что он отправляет демону."""
+    import tray
+    t = tray.Tray.__new__(tray.Tray)
+    sent = []
+    t.on_select = lambda *a: sent.append(a)
+    t._quit(None)
+    check("пункт «Выход» → («ВЫХОД», None)", sent == [("ВЫХОД", None)])
+
+
 def main():
     quits()
+    item()
     print("\nИТОГ:", "ПРОЙДЕН" if not fails else f"НЕ ПРОЙДЕН ({', '.join(fails)})")
     sys.exit(1 if fails else 0)
 

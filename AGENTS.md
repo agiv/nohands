@@ -31,6 +31,7 @@ Switched by voice or from the tray icon menu.
 | `test_shell.py` | КОНСОЛЬ rules, no audio |
 | `test_grid.py` | СЕТКА: numbers, geometry, `Input.put`, the mode on a fake daemon; `--live` opens the real overlay ten times and moves the real cursor (voice prompts via Piper) |
 | `test_mouse.py` | `Mouse` rewind after «стоп» on a fake input, vosk partial-vs-final timing |
+| `test_tray.py` | menu requests on a fake daemon: what «Выход» flushes before the exit in each mode, exit code 0; the item's request without GTK |
 | `measure_voice.py` | voice level measurement for the noise gate |
 | `bootstrap.sh` | install: apt check, venv, models, service |
 | `deploy/` | default `config.toml`, systemd `--user` unit, `nohands` command |
