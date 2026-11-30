@@ -59,12 +59,18 @@ def quits():
     check("ДИКТОВКА: перед выходом допечатывает", exits(d) and d.flushed == [0.0],
           f"({d.flushed})")
 
-    # КОНСОЛЬ: фраза ещё разбирается — выход ждёт её и вставляет
+    # КОНСОЛЬ: фраза ещё разбирается, а сказанное до щелчка настоящий flush
+    # отдаёт туда же — выход допечатывает, ждёт оба и вставляет по порядку
     d = daemon(V, V.SHELL)
     job = d._shell_jobs.submit(lambda: (time.sleep(0.3), "ls -l")[1])
     d._shell_pending.append((job, "эл эс минус эл", False, 0.0))
-    check("КОНСОЛЬ: ждёт разбор фразы и вставляет её", exits(d) and d.pasted == ["ls -l"],
-          f"({d.pasted})")
+
+    def flush_like_real(trim_s=0.0):
+        d.flushed.append(trim_s)
+        d._shell_pending.append((d._shell_jobs.submit(lambda: "pwd"), "пэ вэ дэ", False, 0.0))
+    d.flush_dictation = flush_like_real
+    check("КОНСОЛЬ: допечатывает, ждёт разбор и вставляет по порядку",
+          exits(d) and d.pasted == ["ls -l", "pwd"], f"({d.pasted})")
     check("КОНСОЛЬ: перед выходом допечатывает", d.flushed == [0.0], f"({d.flushed})")
 
     # Сбой при допечатывании — выход отменяется, демон живёт
