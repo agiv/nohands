@@ -1893,7 +1893,20 @@ class Daemon:
             self.set_state(GRID)
 
     def apply_request(self, state, lang):
-        """Режим, выбранный в меню трея, или («ГОЛОВА», вкл/выкл)."""
+        """Режим, выбранный в меню трея, («ГОЛОВА», вкл/выкл) или «ВЫХОД»."""
+        if state == "ВЫХОД":
+            # Сказанное до щелчка не пропадает — как при смене режима из меню.
+            # В КОНСОЛИ разобранное вставил бы следующий step(), а его не будет:
+            # ждём здесь (LLM — до таймаута 10 с).
+            if self.state in (DICTATION, SHELL):
+                self.flush_dictation()
+            if self.state == SHELL:
+                self._shell_results(wait=True)
+            log(">>> выход из меню")
+            # SystemExit ловит main («остановлен», камера — в finally), а
+            # Daemon.fail — нет: это не сбой. Код 0: с ненулевым служба
+            # вернулась бы через 3 с, и «Выход» не сработал бы.
+            raise SystemExit
         if state == "ГОЛОВА":
             if not lang:
                 self.head.off()
