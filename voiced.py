@@ -23,6 +23,7 @@ from tray import Tray
 from speech import WAKE_PAD_S
 import shell
 import grid
+import asr
 
 RATE, BLOCK = 16000, 2000          # 2000 сэмплов = 125 мс
 # Код живёт в репозитории, а тяжёлое — venv, модели (1.6 ГБ) и журналы —
@@ -1569,6 +1570,32 @@ def setting(cfg, section, key, default, convert):
         return default
 
 
+def one_of(*known):
+    """Одно из перечисленных слов — для setting()."""
+    def convert(v):
+        if v not in known:
+            raise ValueError(f"{v!r}; бывает: {', '.join(known)}")
+        return v
+    return convert
+
+
+def dictation_engine():
+    """Чем распознавать ДИКТОВКУ: "whisper" или "tinyasr"."""
+    return setting(shell.load_config(log), "dictation", "engine", "whisper",
+                   one_of("whisper", "tinyasr"))
+
+
+def load_tiny():
+    """Движок TinyASR; None — не выбран или не собран, тогда диктует whisper."""
+    if dictation_engine() != "tinyasr":
+        return None
+    if lost := asr.missing():
+        log(f"tinyasr не установлен (нет {', '.join(lost)}) — диктует whisper; "
+            "поставить: bootstrap.sh")
+        return None
+    return asr.Engine(log)
+
+
 def pair(v):
     """[ширина, высота] из config.toml — два положительных целых."""
     w, h = (int(x) for x in v)
@@ -1678,6 +1705,7 @@ class Daemon:
         self.pastes = []           # вставки в строку терминала, ещё не выполненные
         self.line = ""             # чем кончается строка терминала: "", "text", " "
         self.whisper = None
+        self.tiny = load_tiny()
         self.lang = "ru"
         self._wlock = threading.Lock()
         self._llm_timer = None
@@ -1745,6 +1773,8 @@ class Daemon:
         """Прогрев в фоне: модель грузится 3.5 с, ждать этого при первой
         команде «печатать» было бы неприятно."""
         def preload():
+            if self.tiny is not None:
+                self.tiny.warm()        # первым: он поднимается за доли секунды
             try:
                 self._ensure_whisper()
             except Exception as ex:
@@ -1879,7 +1909,10 @@ class Daemon:
         elif kind == "dictate":
             # язык ставим до set_state: иначе первый фрагмент уйдёт в прежний
             self.lang = arg
-            self._ensure_whisper()
+            # с TinyASR whisper — лишь подстраховка: не ждём его и не остаёмся
+            # без диктовки, если ему не хватило видеопамяти
+            if self.tiny is None:
+                self._ensure_whisper()
             self.set_state(DICTATION, LANG_NAME[arg])
         elif kind == "shell":
             self._ensure_whisper()
@@ -1963,22 +1996,32 @@ class Daemon:
         if secs < (self.MIN_SHELL_S if in_shell else 0.8) or loud < self.MIN_LOUD_S:
             return
         audio = pcm.astype(np.float32) / 32768.0
-        t0 = time.time()
-        # В КОНСОЛИ — без запасных температур. Рядом с LLM свободно ~1 ГБ, а
-        # запасная температура — пять гипотез разом: пик 1872 МБ против 1200
-        # (замер 28.09), и все 66 сбоев out of memory в журнале — отсюда.
-        # Толку от них тут и нет: на шуме они дают «онJust get moving!» за 9 с.
-        extra = {"temperature": 0.0} if in_shell else {}
-        segs, _ = self.whisper.transcribe(
-            audio, language="ru" if in_shell else self.lang, beam_size=5, vad_filter=True,
-            initial_prompt=shell.WHISPER_PROMPT if in_shell else None,
-            condition_on_previous_text=False,
-            no_speech_threshold=0.5, log_prob_threshold=-1.0, **extra)
-        # whisper склонен «додумывать» текст на тишине — отбрасываем такие сегменты
-        keep = [s.text.strip() for s in segs if s.no_speech_prob < 0.6]
-        text = " ".join(keep).strip()
+        # КОНСОЛЬ — всегда whisper: правила shell.py подобраны под то, как
+        # пишет он. TinyASR склеивает слова команд («Гитпул», «Catnotes.txt»):
+        # верных 11 из 40 против 18 (синтез, 28.12).
+        who, t0, text = "tinyasr", time.time(), None
+        if not in_shell and self.tiny is not None:
+            text = self.tiny.text(audio, self.lang)
+            if not text:            # короткое «нет» он теряет (замер 28.12)
+                log("tinyasr ничего не дал — спрашиваю whisper")
+                self._ensure_whisper()      # вход в режим его не ждал
+        if not text:
+            who, t0 = "whisper", time.time()
+            # В КОНСОЛИ — без запасных температур. Рядом с LLM свободно ~1 ГБ, а
+            # запасная температура — пять гипотез разом: пик 1872 МБ против 1200
+            # (замер 28.09), и все 66 сбоев out of memory в журнале — отсюда.
+            # Толку от них тут и нет: на шуме они дают «онJust get moving!» за 9 с.
+            extra = {"temperature": 0.0} if in_shell else {}
+            segs, _ = self.whisper.transcribe(
+                audio, language="ru" if in_shell else self.lang, beam_size=5, vad_filter=True,
+                initial_prompt=shell.WHISPER_PROMPT if in_shell else None,
+                condition_on_previous_text=False,
+                no_speech_threshold=0.5, log_prob_threshold=-1.0, **extra)
+            # whisper склонен «додумывать» текст на тишине — отбрасываем такие сегменты
+            keep = [s.text.strip() for s in segs if s.no_speech_prob < 0.6]
+            text = " ".join(keep).strip()
         text = strip_tail(text, heard, in_shell)
-        log(f"whisper {time.time()-t0:.2f}с -> {shell.shown(text)}")
+        log(f"{who} {time.time()-t0:.2f}с -> {shell.shown(text)}")
         if not text:
             return
         if in_shell and shell.prompt_echo(text):

@@ -1080,6 +1080,7 @@ def test_fail_survives():
         def no_cuda():
             raise RuntimeError("CUDA driver version is insufficient")
         d._ensure_whisper = no_cuda
+        d.tiny = None               # диктует whisper, как по умолчанию
         d.set_state = lambda new, note="": setattr(d, "state", new)
         try:
             V.Daemon.run_command(d, ("dictate", "ru"))

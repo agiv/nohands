@@ -114,6 +114,51 @@ echo "$WHISPER"
 "$PY" -c "from faster_whisper import download_model as d; d('${WHISPER%% *}', cache_dir='$MODELS/whisper')" >/dev/null
 echo "есть"
 
+# ── tinyasr: начало (этот кусок отдельно гоняют при проверке установки)
+# Только по выбору: движок собирается из исходников и лицензия у него GPL-3.0.
+# Коммит и суммы закреплены: библиотека и файлы модели меняются вместе, а
+# проекту меньше месяца (28.12.2026).
+TINY_COMMIT=39021c5372df3d311c9968583c60331e03ab097b
+TINY_MODELS=https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models
+install_tinyasr() {   # через &&: внутри if и || bash не слушает set -e
+    local src=$DATA/tinyasr/src lib=$DATA/tinyasr/libtinyasr.so f sum
+    if [ "$(cat "$DATA/tinyasr/commit" 2>/dev/null)" != "$TINY_COMMIT" ] || [ ! -f "$lib" ]; then
+        for f in git cargo gcc; do
+            command -v "$f" >/dev/null || { echo "нет $f: sudo apt install git cargo gcc"; return 1; }
+        done
+        # Не git clone: в репозитории лежат все модели, больше гигабайта
+        rm -rf "$src" && mkdir -p "$src" && git -C "$src" init -q &&
+            git -C "$src" sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /Cargo.lock /README.md /LICENSE &&
+            git -C "$src" remote add origin https://github.com/dkaraush/tinyasr &&
+            git -C "$src" config remote.origin.promisor true &&
+            git -C "$src" config remote.origin.partialclonefilter blob:none &&
+            git -C "$src" fetch -q --depth 1 --filter=blob:none origin "$TINY_COMMIT" &&
+            git -C "$src" checkout -q FETCH_HEAD &&
+            (cd "$src" && cargo build -q --release --features c-api) &&
+            gcc -shared -o "$lib.part" -Wl,--whole-archive "$src/target/release/libtinyasr.a" \
+                -Wl,--no-whole-archive -lm -lpthread -ldl &&
+            mv "$lib.part" "$lib" && rm -rf "$src/target" &&
+            echo "$TINY_COMMIT" > "$DATA/tinyasr/commit" || return 1
+    fi
+    mkdir -p "$MODELS/tinyasr" || return 1
+    while read -r f sum; do
+        [ -f "$MODELS/tinyasr/$f" ] && continue
+        fetch "$TINY_MODELS/$f.gz" "$MODELS/tinyasr/$f.gz" &&
+            echo "$sum  $MODELS/tinyasr/$f.gz" | sha256sum -c --quiet &&
+            gunzip "$MODELS/tinyasr/$f.gz" || { rm -f "$MODELS/tinyasr/$f.gz"; return 1; }
+    done <<'FILES'
+en-ru-uk.tzf 5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53
+silero_vad.onnx 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13
+FILES
+}
+# tail: о негодной настройке voiced пишет в stdout строкой журнала
+ENGINE=$(cd "$CODE" && "$PY" -c "import voiced; print(voiced.dictation_engine())" | tail -1)
+if [ "$ENGINE" = tinyasr ]; then
+    step "движок диктовки: tinyasr"
+    if install_tinyasr; then echo "есть"; else echo "не поставился — диктовать будет whisper"; fi
+fi
+# ── tinyasr: конец
+
 step "LLM для консоли: ollama"
 # Без неё консоль работает на правилах; LLM нужна лишь фразам-намерениям
 # вроде «покажи файлы в загрузках». Модель — та, что прочитает демон.

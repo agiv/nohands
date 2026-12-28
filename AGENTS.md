@@ -11,6 +11,7 @@ written to disk, all models run on the machine.
 
     mic ────┬─► vosk (per-mode grammar + arbiter) ─► uinput ─► keys, mouse
             └─► whisper medium on GPU             ─► xclip ─► Ctrl+V
+                (dictation only, opt-in: TinyASR on CPU)
     camera ───► mediapipe face landmarker         ─► uinput ─► cursor
 
 Modes: СОН (sleep) → КОМАНДЫ (commands) ↔ ДИКТОВКА (dictation),
@@ -24,12 +25,14 @@ Switched by voice or from the tray icon menu.
 | `voiced.py` | daemon: modes, phrase tables (`COMMANDS`, `SHELL_KEYS`, `REPEATABLE`), `Ears` barriers, `Mouse`, `Head` (camera), `Paster`, `Daemon` |
 | `shell.py` | КОНСОЛЬ: phrase → shell command (rules, file names, LLM via ollama). Knows nothing about the daemon or audio |
 | `grid.py` | СЕТКА: numbers 00–99 → cell centre (pure functions), the GTK4 overlay window as a separate process (`python grid.py`; an X11 override-redirect window via XWayland — it takes no focus and stays above fullscreen apps), `Overlay` — the daemon's end of its stdin/stdout protocol |
+| `asr.py` | TinyASR, the opt-in ДИКТОВКА engine: the process that holds the model (`python asr.py`, ctypes) and `Engine`, the daemon's end of its stdin/stdout protocol. On failure or empty text the daemon asks whisper. КОНСОЛЬ never uses it: `shell.py` rules are tuned to whisper's spelling |
 | `complete.py` | what a command expects at the next position (program, subcommand, file, directory, options): asks bash-completion like Tab does, options from man or `--help`. Knows nothing about the daemon |
 | `tray.py` | tray icon (libayatana-appindicator, its own GTK thread) |
 | `speech.py` | Piper voice: `say()` out loud, `synth()` into memory for tests |
 | `test_commands.py` | vosk barriers on synthesized speech |
 | `test_shell.py` | КОНСОЛЬ rules, no audio |
 | `test_grid.py` | СЕТКА: numbers, geometry, `Input.put`, the mode on a fake daemon; `--live` opens the real overlay ten times and moves the real cursor (voice prompts via Piper) |
+| `test_asr.py` | `asr.Engine` on a fake process (death, hang, give-up), the whisper fallback in `flush_dictation`; the real engine on synthesized speech when it is installed |
 | `test_mouse.py` | `Mouse` rewind after «стоп» on a fake input, vosk partial-vs-final timing |
 | `test_tray.py` | menu requests on a fake daemon: what «Выход» flushes before the exit in each mode, exit code 0; the item's request without GTK |
 | `measure_voice.py` | voice level measurement for the noise gate |
